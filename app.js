@@ -44,7 +44,7 @@ const kmFeito = x => { const r = S.dias[x.d]; return !r || !r.s || r.s === 'nao'
 
 // Tempo de 5 km que vale para um dia: resultados e ajuste anteriores a ele, em ordem de data.
 function ref(dia) {
-  const ev = DATA.races.filter(p => p.m !== 3000 && S.provas[p.w] && p.d < dia).map(p => ({ d: p.d, s: p.m === 10000 ? S.provas[p.w] / 2.1 : S.provas[p.w] }));
+  const ev = DATA.races.filter(p => p.m !== 3000 && S.provas[p.w] && p.d < dia).map(p => ({ d: p.d, s: p.m === 10000 ? S.provas[p.w] / 2.1 : S.provas[p.w], fixo: p.w === 1 }));
   if (S.ajuste && S.ajuste.d <= dia) ev.push({ d: S.ajuste.d, s: S.ajuste.s, fixo: true });
   ev.sort((a, b) => a.d < b.d ? -1 : a.d > b.d ? 1 : 0);
   return ev.reduce((c, e) => e.fixo ? e.s : Math.min(c, e.s), BASE);
@@ -99,18 +99,27 @@ const abertos = new Set();
 const dobra = (k, t, c) => `<details data-k="${k}" ${abertos.has(k) ? 'open' : ''}><summary>${t}</summary><div class="it">${c}</div></details>`;
 const voltar = '<button class="link" data-a="voltar">‹ Voltar</button>';
 
+function contagem() {
+  if (DATA.races.some(p => p.m === 5000 && S.provas[p.w] <= META)) return 'Sub-17 batido!';
+  const p = DATA.races.find(q => q.m === 5000 && q.goal === META && q.d >= hoje());
+  if (!p) return 'Rumo ao sub-17';
+  const n = Math.round((dt(p.d) - dt(hoje())) / 864e5);
+  return n === 0 ? 'Sub-17 é hoje!' : n === 1 ? 'Sub-17 é amanhã' : `Sub-17 em ${n} dias`;
+}
 function telaHoje() {
   if (dia === null) dia = inicial();
   const x = DAYS[dia], r = S.dias[x.d] || {}, h = hoje(), p = x.r && DATA.races.find(q => q.w === x.r), t = treino(x);
   const quando = x.d === h ? 'Hoje' : SEM[dt(x.d).getDay()];
-  let o = `<div class="daynav"><button data-a="ant" aria-label="Dia anterior" ${dia ? '' : 'disabled'}>‹</button><div><strong>${quando[0].toUpperCase() + quando.slice(1)}, ${curta(x.d)}</strong><span class="mut">${h < DAYS[0].d && dia === 0 ? 'O plano começa neste dia' : `Semana ${x.w} de 53`}</span></div><button data-a="prox" aria-label="Próximo dia" ${dia < DAYS.length - 1 ? '' : 'disabled'}>›</button></div>`;
+  let o = `<div class="brand"><b>Planilha do Renan</b><span class="mut">${contagem()}</span></div><div class="daynav"><button data-a="ant" aria-label="Dia anterior" ${dia ? '' : 'disabled'}>‹</button><div><strong>${quando[0].toUpperCase() + quando.slice(1)}, ${curta(x.d)}</strong><span class="mut">${h < DAYS[0].d && dia === 0 ? 'O plano começa neste dia' : `Semana ${x.w} de 53`}</span></div><button data-a="prox" aria-label="Próximo dia" ${dia < DAYS.length - 1 ? '' : 'disabled'}>›</button></div>`;
   if (dia !== inicial()) o += '<button class="back" data-a="hoje">Voltar para hoje</button>';
   o += `<section class="hero ${t ? '' : 'rest'}"><h1>${esc(x.nm)}</h1>`;
   if (t) o += `<div class="nums"><div><b>${br(x.km)} km</b><span>no total</span></div>` + (p ? `<div><b>${mmss(p.goal)}</b><span>meta</span></div><div><b>${mmss(Math.floor(p.goal / p.m * 1000))}</b><span>por km</span></div>` : x.z ? `<div><b>${ritmo(x.z, x.d)}</b><span>por km</span></div>` : '') + '</div>';
-  o += '</section>' + passos(x);
+  o += '</section>';
+  if (p && !r.s && DAYS.slice(Math.max(0, dia - 3), dia).some(y => (S.dias[y.d] || {}).dor >= 3)) o += '<p class="alert" role="alert"><b>Renan, você marcou dor nos últimos dias.</b> Adie esta prova e descanse. Faça só quando ficar 2 dias seguidos sem dor.</p>';
+  o += passos(x);
   if (p) o += `<div class="card" style="margin-top:14px"><h3>Seu tempo na prova</h3>${campoTempo(p.w, 'h')}</div>`;
   o += `<button class="done ${r.s === 'ok' ? 'on' : ''}" data-a="ok" aria-pressed="${r.s === 'ok'}">${r.s === 'ok' ? '✓ Concluído' : 'Concluir'}</button>`;
-  if (t && r.s && r.s !== 'nao') o += `<p class="lab" style="text-align:center">Sentiu dor?</p><div class="tri">${[[0, 'Não'], [3, 'Um pouco'], [5, 'Forte']].map(([v, l]) => `<button class="sec ${r.dor === v ? 'on' : ''}" data-a="dor" data-v="${v}" aria-pressed="${r.dor === v}">${l}</button>`).join('')}</div>`;
+  if (t && r.s && r.s !== 'nao') o += `<p class="lab" style="text-align:center">${r.s === 'ok' ? 'Boa, Renan! ' : ''}Sentiu dor?</p><div class="tri">${[[0, 'Não'], [3, 'Um pouco'], [5, 'Forte']].map(([v, l]) => `<button class="sec ${r.dor === v ? 'on' : ''}" data-a="dor" data-v="${v}" aria-pressed="${r.dor === v}">${l}</button>`).join('')}</div>`;
   if (r.dor >= 4) o += '<p class="alert" role="alert"><b>Pare de correr por enquanto.</b> Volte só depois de 2 dias seguidos sem dor. Se fizer mancar, doer à noite ou não melhorar em 1 semana, procure um médico.</p>';
   else if (r.dor === 3) o += '<p class="alert">Troque o próximo treino forte por um leve ou descanse.</p>';
   if (t) o += dobra('mais', 'Mais opções', `<div class="pair" style="margin-top:0"><button class="sec ${r.s === 'parcial' ? 'on' : ''}" data-a="parcial">Fiz uma parte</button><button class="sec ${r.s === 'nao' ? 'on' : ''}" data-a="nao">Não fiz</button></div>` +
@@ -156,7 +165,7 @@ function telaProgresso() {
   const km = tr.reduce((a, x) => a + kmFeito(x), 0), tot = tr.reduce((a, x) => a + x.km, 0);
   const best = Math.min(BASE, ...DATA.races.filter(p => p.m === 5000 && S.provas[p.w]).map(p => S.provas[p.w]));
   const px = DATA.races.find(p => p.d >= h && !S.provas[p.w]), falta = px && Math.round((dt(px.d) - dt(h)) / 864e5);
-  let o = `<h1>Evolução</h1><section class="hero" style="margin-top:14px"><div class="nums"><div><b>${mmss(best)}</b><span>melhor 5 km</span></div><div><b>${best <= META ? 'Sub-17!' : best - META + ' s'}</b><span>${best <= META ? 'meta batida' : 'para o sub-17'}</span></div></div></section>`;
+  let o = `<h1>Evolução do Renan</h1><section class="hero" style="margin-top:14px"><div class="nums"><div><b>${mmss(best)}</b><span>melhor 5 km</span></div><div><b>${best <= META ? 'Sub-17!' : best - META + ' s'}</b><span>${best <= META ? 'meta batida' : 'para o sub-17'}</span></div></div></section>`;
   o += `<div class="stats"><div class="card"><b>${feitos}</b><span class="mut">de ${tr.length} treinos</span></div><div class="card"><b>${br(km)}</b><span class="mut">de ${br(tot)} km</span></div></div>`;
   o += `<button class="card go" data-a="ir-provas"><span><b>Provas</b><small>${px ? `Próxima: ${esc(px.nm)}, ${falta === 0 ? 'hoje' : falta === 1 ? 'amanhã' : 'em ' + falta + ' dias'}` : 'Resultados do ano'}</small></span><i>›</i></button>`;
   o += '<button class="card go" data-a="ir-guia"><span><b>Exercícios e guia</b><small>Força, mobilidade e o que fazer com dor</small></span><i>›</i></button>';
@@ -264,7 +273,7 @@ view.addEventListener('submit', e => {
     const p = DATA.races.find(q => q.w === +f.dataset.prova), k = p.m / 1000, t = tempo(f.elements, 150 * k, 480 * k);
     if (Number.isNaN(t)) return aviso(`Confira o tempo. Exemplo: ${Math.floor(p.goal / 60)} e ${p.goal % 60}.`);
     if (t) { S.provas[p.w] = t; if (p.d <= hoje()) S.dias[p.d] = { ...S.dias[p.d], s: 'ok' }; } else delete S.provas[p.w];
-    if (salvar()) aviso(!t ? 'Resultado removido' : t <= p.goal ? 'Meta batida! Resultado salvo.' : 'Resultado salvo');
+    if (salvar()) aviso(!t ? 'Resultado removido' : t <= p.goal ? 'Meta batida, Renan! Resultado salvo.' : 'Resultado salvo');
   }
   document.activeElement?.blur(); render();
 });
@@ -283,4 +292,8 @@ document.addEventListener('visibilitychange', () => {
 history.replaceState({ t: 'hoje' }, '');
 render(true);
 navigator.storage?.persist?.();
-if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js');
+if ('serviceWorker' in navigator) {
+  const tinha = !!navigator.serviceWorker.controller;
+  navigator.serviceWorker.addEventListener('controllerchange', () => tinha && location.reload());
+  navigator.serviceWorker.register('sw.js');
+}
