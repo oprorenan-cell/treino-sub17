@@ -1,4 +1,4 @@
-const CACHE = 'sub17-v3';
+const CACHE = 'sub17-v4';
 const FILES = ['./', 'index.html', 'app.css', 'app.js', 'dados.js', 'manifest.webmanifest', 'icone-192.png', 'icone-512.png',
   'fontes/barlow-400.woff2', 'fontes/barlow-600.woff2', 'fontes/barlow-condensed-600.woff2'];
 
