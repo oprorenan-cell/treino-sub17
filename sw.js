@@ -1,5 +1,6 @@
-const CACHE = 'sub17-v2';
-const FILES = ['./', 'index.html', 'app.css', 'app.js', 'dados.js', 'manifest.webmanifest', 'icone-192.png', 'icone-512.png'];
+const CACHE = 'sub17-v3';
+const FILES = ['./', 'index.html', 'app.css', 'app.js', 'dados.js', 'manifest.webmanifest', 'icone-192.png', 'icone-512.png',
+  'fontes/barlow-400.woff2', 'fontes/barlow-600.woff2', 'fontes/barlow-condensed-600.woff2'];
 
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES.map(f => new Request(f, { cache: 'reload' })))).then(() => self.skipWaiting()));
