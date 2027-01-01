@@ -380,7 +380,7 @@ function telaSemana() {
   for (const w of ativas) o += `<div class="card ativa"><span><b>Prova em ${curta(dom(w))}</b><small>Semana ${w} trocada</small></span><button class="sec" data-a="sem-desfazer" data-v="${w}">Desfazer</button></div>`;
   o += '<div class="list">' + DATA.semana.map((x, i) => `<div class="row ${x.tp === 'Prova' ? 'pv' : ''}"><div class="open"><span class="dt">${dias[i]}<b>${x.km || '-'}</b>${x.km ? 'km' : ''}</span><span class="bar" style="background:${COR[x.tp]}"></span><span class="nm">${esc(x.nm)}${x.op ? ', opcional' : ''}<small>${FORTE.includes(x.tp) ? `${x.a} km leves antes e ${x.c} km depois. Trote de ${x.p[0][3]} m entre os tiros.` : esc(x.ds)}</small></span></div></div>`).join('') + '</div>';
   if (op.length) o += `<div class="card" style="margin-top:14px"><label for="domingo" style="margin-top:0">Domingo da prova</label><select id="domingo">${op.map(w => `<option value="${w}">${curta(dom(w))}, semana ${w}</option>`).join('')}</select><button class="done solto" data-a="sem-usar">Usar esta semana</button></div>`;
-  return o + '<p class="mut" style="margin-top:12px">Na semana seguinte, segunda e terça ficam leves para recuperar. Os dias que já passaram não mudam.</p>';
+  return o + '<p class="mut" style="margin-top:12px">Na semana seguinte, segunda é leve e terça tem só tiros de 200 m soltos. Os dias que já passaram não mudam.</p>';
 }
 
 function telaGuia() {
