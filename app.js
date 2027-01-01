@@ -3,10 +3,12 @@ const KEY = 'sub17-2027', BASE = 1100, META = 1019;
 const DAYS = DATA.days, BYDATE = new Map(DAYS.map((x, i) => [x.d, i]));
 const MES = ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez'];
 const SEM = ['domingo', 'segunda', 'terça', 'quarta', 'quinta', 'sexta', 'sábado'];
-const COR = { Descanso: '#8593A1', Regenerativo: '#7F9DB8', Leve: '#84AFD4', Longão: '#9AA3D6', Limiar: '#D6C79C', Tiros: '#D99A88', Subida: '#BBA2C8', Velocidade: '#D497A8', Prova: '#CDAA62', Teste: '#8593A1' };
+const COR = { Descanso: '#8593A1', Regenerativo: '#7F9DB8', Leve: '#84AFD4', Longão: '#9AA3D6', Forte: '#D6C79C', 'Tiro longo': '#D99A88', 'Tiro curto': '#D497A8', Subida: '#BBA2C8', Prova: '#CDAA62' };
+const PLANO = DAYS.slice(), PROVAS = DATA.races.slice();
+const livre = w => Number.isInteger(w) && w >= 2 && w <= 52 && !PROVAS.some(p => p.w === w);
 const view = document.getElementById('view');
 
-const vazio = () => ({ v: 1, dias: {}, provas: {}, ajuste: null });
+const vazio = () => ({ v: 1, dias: {}, provas: {}, ajuste: null, sem: {} });
 function ler() {
   try { return valido(JSON.parse(localStorage.getItem(KEY))) || vazio(); } catch { return vazio(); }
 }
@@ -22,7 +24,8 @@ function valido(o) {
     if (typeof d.nota === 'string' && d.nota) n.nota = d.nota.slice(0, 500);
     if (Object.keys(n).length) r.dias[k] = n;
   }
-  for (const p of DATA.races) if (num(o.provas[p.w], 300, 6000)) r.provas[p.w] = o.provas[p.w];
+  for (const [w, d] of Object.entries(o.sem || {})) if (livre(+w) && BYDATE.has(d)) r.sem[w] = d;
+  for (const w of [...PROVAS.map(p => p.w), ...Object.keys(r.sem)]) if (num(o.provas[w], 300, 6000)) r.provas[w] = o.provas[w];
   if (o.ajuste && BYDATE.has(o.ajuste.d) && num(o.ajuste.s, 720, 2400)) r.ajuste = { d: o.ajuste.d, s: o.ajuste.s };
   return r;
 }
@@ -40,6 +43,7 @@ const hoje = () => iso(new Date());
 const dt = s => { const [a, m, d] = s.split('-').map(Number); return new Date(a, m - 1, d); };
 const curta = s => `${+s.slice(8)} ${MES[+s.slice(5, 7) - 1]}`;
 const treino = x => x.km > 0;
+const kmPlano = x => x.op ? 0 : x.km;
 const kmFeito = x => { const r = S.dias[x.d]; return !r || !r.s || r.s === 'nao' ? 0 : r.km ?? (r.s === 'ok' ? x.km : 0); };
 
 // Tempo de 5 km que vale para um dia: resultados e ajuste anteriores a ele, em ordem de data.
@@ -75,46 +79,57 @@ function marcar(d, s) {
 }
 
 // Nível de esforço (altura) e cor de cada zona no gráfico do treino.
-const NIVEL = { REG: [.3, COR.Leve], E: [.36, COR.Leve], MOD: [.55, COR.Limiar], T: [.7, COR.Limiar], R10: [.78, COR.Tiros], R5: [.86, COR.Tiros], META: [.92, COR.Tiros], REP: [1, COR.Velocidade] };
-const FORTE = ['Tiros', 'Limiar', 'Velocidade', 'Subida'];
-const segKm = (z, d) => { const r = ref(d) / 5; return z === 'META' ? Math.max(META / 5, r * .95) : r * (DATA.zones[z].lo + DATA.zones[z].hi) / 2; };
+const NIVEL = { REG: [.3, COR.Leve], E: [.36, COR.Leve], MOD: [.55, COR.Forte], T: [.7, COR.Forte], R10: [.78, COR['Tiro longo']], R5: [.86, COR['Tiro longo']], META: [.92, COR['Tiro longo']], R3: [.95, COR['Tiro curto']], REP: [1, COR['Tiro curto']], SUB: [.95, COR.Subida] };
+const FORTE = ['Tiro curto', 'Tiro longo', 'Forte', 'Subida'];
+const segKm = (z, d) => { const r = ref(d) / 5; return z === 'META' ? Math.max(META / 5, r * .95) : z === 'SUB' ? r * 1.05 : r * (DATA.zones[z].lo + DATA.zones[z].hi) / 2; };
+const dist = m => m < 3000 ? m + ' m' : br(m / 1000) + ' km';
 
-// Sequência de tiros e descansos. "seg" só existe quando a etapa é por tempo; "est" é a duração estimada para o gráfico.
-function etapas(x) {
-  const e = [];
-  if (x.tp === 'Subida') {
-    const n = +x.nm.match(/(\d+) x/)[1];
-    for (let i = 1; i <= n; i++) {
-      e.push({ tiro: true, nome: `Subida ${i} de ${n}`, seg: 45, est: 45, alvo: 'Esforço 8 de 10', z: 'R5' });
-      if (i < n) e.push({ nome: 'Volte trotando', est: 60 });
-    }
-    return e;
+// Semanas de prova avulsas (S.sem = { semana: dia em que foi ativada }): trocam só os dias a partir da ativação.
+function aplicar() {
+  const sem = Object.keys(S.sem).map(Number).sort((a, b) => a - b), dom = w => iso(new Date(2027, 0, 3 + 7 * (w - 1)));
+  const corrida = w => sem.includes(w) || PROVAS.some(p => p.w === w);
+  DAYS.splice(0, DAYS.length, ...PLANO);
+  for (const w of sem) DATA.semana.forEach((m, i) => {
+    const k = BYDATE.get(dom(w)) - 6 + i, x = DAYS[k];
+    if (x.d >= S.sem[w]) DAYS[k] = { ...m, d: x.d, w, ph: x.ph, r: m.tp === 'Prova' ? w : undefined };
+  });
+  for (const w of new Set(sem.flatMap(w => [w, w + 1]))) {
+    const k = BYDATE.get(dom(w - 1)) + 1;
+    if (corrida(w - 1) && FORTE.includes(DAYS[k + 1].tp)) DATA.depois.forEach((m, i) => { const x = DAYS[k + i]; DAYS[k + i] = { ...m, d: x.d, w, ph: x.ph }; });
   }
-  x.p.forEach(([n, d, z, rec], k) => {
-    if (k) e.push({ nome: 'Leve até a próxima parte', est: 150 });
-    const m = typeof d === 'number', seg = m ? undefined : parseInt(d) * 60;
-    for (let i = 1; i <= n; i++) {
-      e.push({ tiro: true, nome: (n > 1 ? `Tiro ${i} de ${n}` : 'Bloco único') + `, ${m ? d + ' m' : d}`, seg, est: m ? segKm(z, x.d) * d / 1000 : seg, alvo: m ? ritmo(z, x.d, d) : ritmo(z, x.d) + ' por km', z });
-      if (i < n) {
-        const t = rec.match(/^(\d+) min(?: (\d+))?/), s = t && t[1] * 60 + +(t[2] || 0);
-        e.push(t ? { nome: 'Descanso', seg: s, est: s } : { nome: `Descanso: ${rec}`, est: parseInt(rec) * .33 });
-      }
+  const st = DATA.semana[6].ds.replace(/^.*acelerações de 100 m\. | Solto.*$/g, '').replace(/\.$/, '');
+  DATA.races.splice(0, DATA.races.length, ...PROVAS, ...sem.map(w => ({ w, d: dom(w), nm: 'Prova de 5 km', m: 5000, st, avulsa: true, get goal() { return Math.ceil(ref(this.d)) - 1; } })));
+  DATA.races.sort((a, b) => a.d < b.d ? -1 : 1);
+}
+aplicar();
+
+// Sequência de tiros e trotes, tudo por distância. "est" é a duração estimada, usada só no gráfico.
+function etapas(x) {
+  const e = [], trote = m => e.push({ nome: `Trote de ${m} m`, est: segKm('REG', x.d) * m / 1000 });
+  x.p.forEach(([n, d, z, t], k) => {
+    if (k) trote(400);
+    const ds = [].concat(d), zs = [].concat(z), tot = n * ds.length;
+    for (let i = 0; i < tot; i++) {
+      const m = ds[i % ds.length], q = zs[i % zs.length];
+      e.push({ tiro: true, nome: tot > 1 ? `${q === 'SUB' ? 'Subida' : 'Tiro'} ${i + 1} de ${tot}, ${dist(m)}` : `${dist(m)} sem parar`, est: segKm(q, x.d) * m / 1000, z: q,
+        alvo: q === 'SUB' ? 'Forte, sem dar tudo' : 'Referência: ' + (tot > 1 ? ritmo(q, x.d, m) : ritmo(q, x.d) + ' por km') });
+      if (i < tot - 1) trote(t);
     }
   });
   return e;
 }
 function blocos(x) {
   const b = (s, z) => ({ s, h: NIVEL[z][0], c: NIVEL[z][1] }), leve = km => b(km * segKm('E', x.d), 'E');
-  if (FORTE.includes(x.tp)) return [leve(2.5), ...etapas(x).map(e => e.tiro ? b(e.est, e.z) : { s: e.est, h: .2, c: '#4A5966' }), leve(1.5)];
+  if (FORTE.includes(x.tp)) return [leve(x.a), ...etapas(x).map(e => e.tiro ? b(e.est, e.z) : { s: e.est, h: .2, c: '#4A5966' }), leve(x.c)];
   if (x.r) {
-    const km = r => +(x.ds.match(r)?.[1] || '1').replace(',', '.'), p = DATA.races.find(q => q.w === x.r);
-    return [leve(km(/Aquecimento ([\d,]+) km/)), { s: p.goal, h: 1, c: COR.Prova }, leve(km(/Solto ([\d,]+) km/))];
+    const km = r => +(x.ds.match(r)?.[1] || 1), p = DATA.races.find(q => q.w === x.r);
+    return [leve(km(/Aquecimento (\d+) km/)), { s: p.goal, h: 1, c: COR.Prova }, leve(km(/Solto (\d+) km/))];
   }
   if (x.p.length) return [leve(x.km - x.p[0][1] / 1000), b(x.p[0][1] / 1000 * segKm(x.p[0][2], x.d), x.p[0][2])];
-  const a = x.ds.match(/(\d+) acelerações de (\d+) s/);
+  const a = x.ds.match(/(\d+) acelerações de 100 m/);
   if (!a) return [];
   const o = [leve(x.km)];
-  for (let i = 0; i < +a[1]; i++) o.push({ s: 60, h: .2, c: '#4A5966' }, { s: +a[2] * 2, h: 1, c: COR.Velocidade });
+  for (let i = 0; i < +a[1]; i++) o.push({ s: 60, h: .2, c: '#4A5966' }, { s: 40, h: 1, c: COR['Tiro curto'] });
   return o;
 }
 function grafico(x) {
@@ -125,7 +140,7 @@ function grafico(x) {
 const PISTA = '<svg class="pista" viewBox="0 0 270 200" aria-hidden="true">' + [0, 14, 28, 42].map(i => `<rect x="${2 + i}" y="${2 + i}" width="${266 - 2 * i}" height="${196 - 2 * i}" rx="${98 - i}"/>`).join('') + '</svg>';
 
 function topo(x) {
-  const ds = DAYS.filter(y => y.w === x.w), a = ds.reduce((s, y) => s + kmFeito(y), 0), b = ds.reduce((s, y) => s + y.km, 0), f = Math.min(1, a / b), c = 2 * Math.PI * 19, h = hoje();
+  const ds = DAYS.filter(y => y.w === x.w), a = ds.reduce((s, y) => s + kmFeito(y), 0), b = ds.reduce((s, y) => s + kmPlano(y), 0), f = Math.min(1, a / b), c = 2 * Math.PI * 19, h = hoje();
   const cel = Array.from({ length: 7 }, (_, i) => {
     const y = ds.find(q => (dt(q.d).getDay() + 6) % 7 === i); if (!y) return '<span></span>';
     const s = (S.dias[y.d] || {}).s || '', n = SEM[dt(y.d).getDay()];
@@ -144,7 +159,7 @@ const novaMedalha = antes => ganhas().filter(m => !antes.includes(m)).at(-1);
 const telaMedalhas = () => '<h2>Medalhas</h2><div class="card meds">' + medalhas().map(([t, n, ok]) => `<div class="med ${ok ? 'on' : ''}"><svg viewBox="0 0 66 66" aria-hidden="true"><rect x="2" y="10" width="62" height="46" rx="23"/><rect x="7" y="15" width="52" height="36" rx="18"/><text x="33" y="40">${t}</text></svg>${n}<span class="mut">${ok ? '<br>conquistada' : ''}</span></div>`).join('') + '</div>';
 
 function linhaMeta() {
-  const res = DATA.races.filter(p => p.m === 5000 && S.provas[p.w]).map(p => [p.d, S.provas[p.w]]), plano = DATA.races.filter(p => p.m === 5000).map(p => [p.d, p.goal]);
+  const res = DATA.races.filter(p => p.m === 5000 && S.provas[p.w]).map(p => [p.d, S.provas[p.w]]), plano = PROVAS.filter(p => p.m === 5000).map(p => [p.d, p.goal]);
   const v = res.map(r => r[1]), max = Math.max(1112, ...v.map(q => q + 12)), min = Math.min(1008, ...v.map(q => q - 12));
   const X = d => 46 + BYDATE.get(d) / 364 * 262, Y = s => 12 + (max - s) / (max - min) * 108, pts = a => a.map(([d, s]) => X(d).toFixed(1) + ',' + Y(s).toFixed(1)).join(' ');
   const ini = [DAYS[0].d, BASE], ult = res.at(-1);
@@ -192,7 +207,7 @@ async function compartilhar() {
   aviso('Imagem salva em Downloads');
 }
 
-// Cronômetro: etapas por tempo avançam sozinhas; etapas por distância esperam o toque.
+// Cronômetro: marca o tempo de cada tiro e trote; o toque passa para a próxima etapa.
 let T = null, trava = null, som = null;
 const elT = document.getElementById('timer');
 const temTimer = x => FORTE.includes(x.tp) && etapas(x).length > 1;
@@ -204,40 +219,33 @@ function bipe(f, d) {
   o.frequency.value = f; g.gain.setValueAtTime(.25, t); g.gain.exponentialRampToValueAtTime(.001, t + d); o.connect(g).connect(som.destination); o.start(t); o.stop(t + d);
 }
 function abrirTimer() {
-  T = { x: DAYS[dia], e: etapas(DAYS[dia]), i: -1, t0: 0, pausa: 0, tempos: [], seg: -1 };
+  T = { x: DAYS[dia], e: etapas(DAYS[dia]), i: -1, t0: 0, pausa: 0, tempos: [] };
   history.pushState({ t: 'hoje' }, '');
   elT.hidden = false; document.body.style.overflow = 'hidden'; view.inert = document.getElementById('tabs').inert = true;
-  T.loop = setInterval(tique, 200); desenharT(); elT.querySelector('.done').focus();
+  T.loop = setInterval(relogio, 200); desenharT(); elT.querySelector('.done').focus();
 }
 function fecharT() {
   clearInterval(T.loop); T = null; trava?.release(); trava = null; som?.close(); som = null;
   elT.hidden = true; elT.innerHTML = ''; document.body.style.overflow = ''; view.inert = document.getElementById('tabs').inert = false;
 }
 function avancar(quando) {
-  T.i++; T.t0 = quando; T.seg = -1;
+  T.i++; T.t0 = quando;
   const e = T.e[T.i]; navigator.vibrate?.(e?.tiro ? [250, 100, 250] : 500); bipe(e?.tiro ? 1050 : 620, .45);
 }
-function tique() {
-  if (!rodando() || T.pausa) return;
-  let mudou = false; const agora = Date.now();
-  while (rodando() && T.e[T.i].seg && agora - T.t0 >= T.e[T.i].seg * 1000) { avancar(T.t0 + T.e[T.i].seg * 1000); mudou = true; }
-  if (mudou) desenharT(); else relogio();
-}
 function relogio() {
-  const e = T.e[T.i], el = ((T.pausa || Date.now()) - T.t0) / 1000, n = e.seg ? Math.ceil(e.seg - el) : Math.floor(el), r = elT.querySelector('.rel');
-  if (r) r.textContent = mmss(Math.max(0, n));
-  if (e.seg && n <= 3 && n > 0 && n !== T.seg && !T.pausa) { T.seg = n; bipe(620, .1); }
+  const r = rodando() && elT.querySelector('.rel');
+  if (r) r.textContent = mmss(Math.max(0, Math.floor(((T.pausa || Date.now()) - T.t0) / 1000)));
 }
 function desenharT() {
   const { x, e, i } = T, c = e[i], px = e[i + 1], tiros = e.filter(q => q.tiro).length, feitos = e.slice(0, Math.max(0, i)).filter(q => q.tiro).length;
   let o = `<div class="tm" style="--c:${c?.tiro ? NIVEL[c.z][1] : 'var(--mut)'}"><header><span>${esc(x.nm)}</span><button class="x" data-t="sair" aria-label="Fechar cronômetro">×</button></header><div class="prog" aria-hidden="true">${Array.from({ length: tiros }, (_, k) => `<i class="${k < feitos ? 'f' : ''}"></i>`).join('')}</div><div class="centro">`;
   const lista = T.tempos.length ? `<div class="tempos">${T.tempos.map(t => `<div><span>${esc(t.n)}</span><b>${mmss(t.s)}</b></div>`).join('')}</div>` : '';
-  if (i < 0) o += `<h1>Já aqueceu?</h1><p class="mut">Corra 2,5 km leves antes. Quando estiver no ponto de largada, toque em Começar.</p><p class="alvo" style="margin-top:22px;color:var(--mint)">${esc(e[0].nome)}<br>${esc(e[0].alvo)}</p></div><button class="done" data-t="ir">Começar</button>`;
-  else if (!c) o += `<h1>Série completa!</h1><p class="mut">Agora solte: 1,5 km bem leves.</p>${lista}</div><button class="done" data-t="sair">Voltar ao treino</button>`;
+  if (i < 0) o += `<h1>Já aqueceu?</h1><p class="mut">Corra ${x.a} km leves antes. Quando estiver no ponto de largada, toque em Começar.</p><p class="alvo" style="margin-top:22px;color:var(--mint)">${esc(e[0].nome)}<br>${esc(e[0].alvo)}</p></div><button class="done" data-t="ir">Começar</button>`;
+  else if (!c) o += `<h1>Série completa!</h1><p class="mut">Agora solte: ${x.c} km bem leves.</p>${lista}</div><button class="done" data-t="sair">Voltar ao treino</button>`;
   else {
     const ant = T.tempos.at(-1);
-    o += `<h1>${esc(c.nome)}</h1><div class="rel" role="timer"></div>` + (c.tiro ? `<p class="alvo">${c.alvo.startsWith('Esf') ? '' : 'Alvo: '}${esc(c.alvo)}</p>` : `<p class="mut">${ant ? `Último tiro: ${mmss(ant.s)}. ` : ''}Depois: ${esc(px.nome)}</p>`) + '</div>';
-    o += `<button class="done" data-t="ir">${c.tiro ? c.seg ? 'Pular' : 'Terminei' : c.seg ? 'Pular descanso' : 'Começar o próximo'}</button><button class="sec" style="margin-top:12px" data-t="pausa">${T.pausa ? 'Continuar' : 'Pausar'}</button>`;
+    o += `<h1>${esc(c.nome)}</h1><div class="rel" role="timer"></div>` + (c.tiro ? `<p class="alvo">${esc(c.alvo)}</p>` : `<p class="mut">${ant ? `Último tiro: ${mmss(ant.s)}. ` : ''}Depois: ${esc(px.nome)}</p>`) + '</div>';
+    o += `<button class="done" data-t="ir">${c.tiro ? 'Terminei' : 'Começar o próximo'}</button><button class="sec" style="margin-top:12px" data-t="pausa">${T.pausa ? 'Continuar' : 'Pausar'}</button>`;
   }
   elT.innerHTML = o + '</div>'; if (c) relogio();
 }
@@ -250,7 +258,7 @@ elT.addEventListener('click', ev => {
     else {
       if (agora - T.t0 < 1000) return;
       const c = T.e[T.i], fim = T.pausa || agora;
-      if (c.tiro && !c.seg) T.tempos.push({ n: c.nome, s: (fim - T.t0) / 1000 });
+      if (c.tiro) T.tempos.push({ n: c.nome, s: (fim - T.t0) / 1000 });
       T.pausa = 0;
     }
     avancar(agora);
@@ -259,21 +267,20 @@ elT.addEventListener('click', ev => {
 });
 
 function passos(x) {
-  const forte = FORTE.includes(x.tp);
   let li = '';
-  if (forte) {
-    li += '<li><h3>Aquecimento: 2,5 km leves</h3><p class="mut">Depois, educativos: 2 x 20 m de cada (veja o Guia)</p></li>';
-    if (x.tp === 'Subida') li += `<li class="main"><p class="big">${esc(x.nm)}</p><p>Forte na subida, esforço 8 de 10. Volte trotando.</p></li>`;
-    for (const [n, d, z, rec] of x.p) {
-      const q = typeof d === 'number' ? d + ' m' : d;
-      li += `<li class="main"><p class="big">${n > 1 ? n + ' x ' + q : q + (typeof d === 'number' ? '' : ' sem parar')}</p><p>${esc(DATA.zones[z].n)}</p><div class="pace">` +
-        (typeof d === 'number' ? `<span>Cada tiro: <b>${ritmo(z, x.d, d)}</b></span>` : '') + `<span>Por km: <b>${ritmo(z, x.d)}</b></span></div>` +
-        (rec ? `<p class="mut">Entre um e outro: ${esc(rec)}</p>` : '') + '</li>';
-    }
-    li += '<li><h3>Soltar: 1,5 km bem leves</h3></li>';
+  if (FORTE.includes(x.tp)) {
+    li += `<li><h3>Aquecimento: ${x.a} km leves</h3><p class="mut">Depois, educativos: 2 x 20 m de cada (veja o Guia)</p></li>`;
+    x.p.forEach(([n, d, z, t], k) => {
+      if (k) li += '<li class="mut">400 m trotando</li>';
+      const ds = [].concat(d), zs = [].concat(z);
+      li += `<li class="main"><p class="big">${ds.length > 1 ? `${n} x (${ds.join(' + ')} m)` : n > 1 ? `${n} x ${d} m` : dist(d) + ' sem parar'}</p>` +
+        (z === 'SUB' ? '<p>Forte na subida, sem dar tudo. Desça trotando.</p>' : ds.map((m, i) => `<p>${ds.length > 1 ? m + ' m: ' : ''}${esc(DATA.zones[zs[i]].n)} <span class="mut">${ritmo(zs[i], x.d)} por km</span></p>`).join('')) +
+        (t && z !== 'SUB' ? `<p class="trote">Entre um e outro: <b>${t} m trotando</b></p>` : '') + '</li>';
+    });
+    li += `<li><h3>Soltar: ${x.c} km bem leves</h3></li>`;
   } else {
     li += `<li>${esc(x.ds)}</li>`;
-    for (const [, , z] of x.p) li += `<li class="main"><h3>Parte final em ritmo ${esc(DATA.zones[z].n.toLowerCase())}</h3><div class="pace"><span>Por km: <b>${ritmo(z, x.d)}</b></span></div></li>`;
+    for (const [, d, z] of x.p) li += `<li class="main"><p class="big">${dist(d)} finais</p><p>${esc(DATA.zones[z].n)} <span class="mut">${ritmo(z, x.d)} por km</span></p></li>`;
   }
   if (x.x) li += `<li><h3>${esc(x.x)}</h3><button class="link" data-a="forca">Ver exercícios</button></li>`;
   return `<ul class="steps">${li}</ul>`;
@@ -288,7 +295,7 @@ const voltar = '<button class="link" data-a="voltar">‹ Voltar</button>';
 
 function contagem() {
   if (DATA.races.some(p => p.m === 5000 && S.provas[p.w] <= META)) return 'Sub-17 batido!';
-  const p = DATA.races.find(q => q.m === 5000 && q.goal === META && q.d >= hoje());
+  const p = PROVAS.find(q => q.m === 5000 && q.goal === META && q.d >= hoje());
   if (!p) return 'Rumo ao sub-17';
   const n = Math.round((dt(p.d) - dt(hoje())) / 864e5);
   return n === 0 ? 'Sub-17 é hoje!' : n === 1 ? 'Sub-17 é amanhã' : `Sub-17 em ${n} dias`;
@@ -299,8 +306,8 @@ function telaHoje() {
   const quando = x.d === h ? 'Hoje' : SEM[dt(x.d).getDay()];
   let o = topo(x) + `<div class="daynav"><button data-a="ant" aria-label="Dia anterior" ${dia ? '' : 'disabled'}>‹</button><div><strong>${quando[0].toUpperCase() + quando.slice(1)}, ${curta(x.d)}</strong><span class="mut">${h < DAYS[0].d && dia === 0 ? 'O plano começa neste dia' : `Semana ${x.w} de 53`}</span></div><button data-a="prox" aria-label="Próximo dia" ${dia < DAYS.length - 1 ? '' : 'disabled'}>›</button></div>`;
   if (dia !== inicial()) o += '<button class="back" data-a="hoje">Voltar para hoje</button>';
-  o += `<section class="hero" style="--c:${COR[x.tp]}">${PISTA}<div class="tipo">${esc(x.tp)}</div><h1>${esc(x.nm)}</h1>`;
-  if (t) o += `<div class="nums"><div><b>${br(x.km)} km</b><span>no total</span></div>` + (p ? `<div><b>${mmss(p.goal)}</b><span>meta</span></div><div><b>${mmss(Math.floor(p.goal / p.m * 1000))}</b><span>por km</span></div>` : x.z ? `<div><b>${ritmo(x.z, x.d)}</b><span>por km</span></div>` : '') + '</div>';
+  o += `<section class="hero" style="--c:${COR[x.tp]}">${PISTA}<div class="tipo">${esc(x.tp)}${x.op ? ', opcional' : ''}</div><h1>${esc(x.nm)}</h1>`;
+  if (t) o += `<div class="nums"><div><b>${br(x.km)} km</b><span>no total</span></div>` + (p ? `<div><b>${mmss(p.goal)}</b><span>meta</span></div><div><b>${mmss(Math.floor(p.goal / p.m * 1000))}</b><span>por km</span></div>` : '') + '</div>' + (x.z ? `<p class="mut" style="margin-top:8px">Referência: ${ritmo(x.z, x.d)} por km</p>` : '');
   o += grafico(x) + '</section>';
   if (temTimer(x) && r.s !== 'ok') o += '<button class="sec wide" data-a="timer"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 2M9.5 2.5h5"/></svg>Abrir cronômetro</button>';
   if (p && !r.s && DAYS.slice(Math.max(0, dia - 3), dia).some(y => (S.dias[y.d] || {}).dor >= 3)) o += '<p class="alert" role="alert"><b>Renan, você marcou dor nos últimos dias.</b> Adie esta prova e descanse. Faça só quando ficar 2 dias seguidos sem dor.</p>';
@@ -326,11 +333,11 @@ function telaPlano() {
     if (x.w !== sem) {
       if (sem) o += '</div>';
       sem = x.w; const ds = DAYS.filter(y => y.w === sem);
-      const fk = ds.reduce((a, y) => a + kmFeito(y), 0), tk = ds.reduce((a, y) => a + y.km, 0);
+      const fk = ds.reduce((a, y) => a + kmFeito(y), 0), tk = ds.reduce((a, y) => a + kmPlano(y), 0);
       o += `<div class="wk"><div><b>Semana ${sem}</b></div><span class="mut">${br(fk)} de ${br(tk)} km</span></div><div class="meter"><i style="width:${Math.min(100, fk / tk * 100)}%"></i></div><div class="list">`;
     }
     const s = (S.dias[x.d] || {}).s, lb = { ok: 'concluído', parcial: 'parcial', nao: 'não feito' }[s] || 'não marcado';
-    o += `<div class="row ${x.d === h ? 'now' : ''} ${x.r ? 'pv' : ''}"><button class="open" data-a="abrir" data-v="${i}"><span class="dt">${SEM[dt(x.d).getDay()].slice(0, 3)}<b>${+x.d.slice(8)}</b></span><span class="bar" style="background:${COR[x.tp]}"></span><span class="nm">${esc(x.nm)}${treino(x) && !x.nm.includes(br(x.km) + ' km') ? `<small>${br(x.km)} km no total</small>` : ''}</span></button>` +
+    o += `<div class="row ${x.d === h ? 'now' : ''} ${x.r ? 'pv' : ''}"><button class="open" data-a="abrir" data-v="${i}"><span class="dt">${SEM[dt(x.d).getDay()].slice(0, 3)}<b>${+x.d.slice(8)}</b></span><span class="bar" style="background:${COR[x.tp]}"></span><span class="nm">${esc(x.nm)}${x.op ? '<small>Opcional</small>' : treino(x) && !x.nm.includes(br(x.km) + ' km') ? `<small>${esc(x.tp)}, ${br(x.km)} km no total</small>` : ''}</span></button>` +
       `<button class="check ${s || ''}" data-a="check" data-v="${i}" aria-label="${curta(x.d)}: ${lb}. Tocar para marcar"><i>${{ ok: '✓', parcial: '½', nao: '×' }[s] || ''}</i></button></div>`;
   });
   return o + '</div>';
@@ -351,19 +358,30 @@ function telaProvas() {
 }
 
 function telaProgresso() {
-  const h = hoje(), tr = DAYS.filter(treino), feitos = tr.filter(x => (S.dias[x.d] || {}).s === 'ok').length;
-  const km = tr.reduce((a, x) => a + kmFeito(x), 0), tot = tr.reduce((a, x) => a + x.km, 0);
+  const h = hoje(), tr = DAYS.filter(x => treino(x) && !x.op), feitos = tr.filter(x => (S.dias[x.d] || {}).s === 'ok').length;
+  const km = DAYS.reduce((a, x) => a + kmFeito(x), 0), tot = tr.reduce((a, x) => a + x.km, 0);
   const best = Math.min(BASE, melhor5());
   const px = DATA.races.find(p => p.d >= h && !S.provas[p.w]), falta = px && Math.round((dt(px.d) - dt(h)) / 864e5);
   let o = `<h1>Evolução do Renan</h1><section class="hero" style="margin-top:14px">${PISTA}<div class="nums"><div><b>${mmss(best)}</b><span>melhor 5 km</span></div><div><b>${best <= META ? 'Sub-17!' : best - META + ' s'}</b><span>${best <= META ? 'meta batida' : 'para o sub-17'}</span></div></div>${linhaMeta()}</section>`;
   o += `<div class="stats"><div class="card"><b>${feitos}</b><span class="mut">de ${tr.length} treinos</span></div><div class="card"><b>${br(km)}</b><span class="mut">de ${br(tot)} km</span></div></div>` + telaMedalhas();
   o += `<button class="card go" style="margin-top:22px" data-a="ir-provas"><span><b>Provas</b><small>${px ? `Próxima: ${esc(px.nm)}, ${falta === 0 ? 'hoje' : falta === 1 ? 'amanhã' : 'em ' + falta + ' dias'}` : 'Resultados do ano'}</small></span><i>›</i></button>`;
+  o += '<button class="card go" data-a="ir-semana"><span><b>Semana de prova 5 km</b><small>Para quando surgir uma prova no domingo</small></span><i>›</i></button>';
   o += '<button class="card go" data-a="ir-guia"><span><b>Exercícios e guia</b><small>Força, mobilidade e o que fazer com dor</small></span><i>›</i></button>';
   o += dobra('meses', 'Km por mês', MES.map((m, i) => {
-    const ds = DAYS.filter(x => +x.d.slice(5, 7) === i + 1), a = ds.reduce((s, x) => s + kmFeito(x), 0), b = ds.reduce((s, x) => s + x.km, 0);
+    const ds = DAYS.filter(x => +x.d.slice(5, 7) === i + 1), a = ds.reduce((s, x) => s + kmFeito(x), 0), b = ds.reduce((s, x) => s + kmPlano(x), 0);
     return `<div class="mrow"><span>${m}</span><div class="meter"><i style="width:${Math.min(100, a / b * 100)}%"></i></div><span>${br(a)} de ${br(b)}</span></div>`;
   }).join(''));
   return o + dobra('copia', 'Cópia de segurança', '<p>Suas marcações ficam só neste celular. Salve uma cópia antes de trocar de aparelho ou limpar os dados do Chrome.</p><div class="pair"><button class="sec" data-a="exportar">Salvar cópia</button><button class="sec" data-a="importar">Restaurar</button></div><input type="file" id="arq" accept=".json,application/json" hidden>');
+}
+
+function telaSemana() {
+  const h = hoje(), dias = ['seg', 'ter', 'qua', 'qui', 'sex', 'sáb', 'dom'], dom = w => PLANO.findLast(x => x.w === w).d;
+  const op = Array.from({ length: 51 }, (_, i) => i + 2).filter(w => livre(w) && !S.sem[w] && dom(w) >= h), ativas = Object.keys(S.sem).map(Number).filter(w => dom(w) >= h);
+  let o = voltar + '<h1>Semana de prova 5 km</h1><p class="mut" style="margin:6px 0 12px">Use quando surgir uma prova de 5 km no domingo. Ela entra no lugar da semana normal.</p>';
+  for (const w of ativas) o += `<div class="card ativa"><span><b>Prova em ${curta(dom(w))}</b><small>Semana ${w} trocada</small></span><button class="sec" data-a="sem-desfazer" data-v="${w}">Desfazer</button></div>`;
+  o += '<div class="list">' + DATA.semana.map((x, i) => `<div class="row ${x.tp === 'Prova' ? 'pv' : ''}"><div class="open"><span class="dt">${dias[i]}<b>${x.km || '-'}</b>${x.km ? 'km' : ''}</span><span class="bar" style="background:${COR[x.tp]}"></span><span class="nm">${esc(x.nm)}${x.op ? ', opcional' : ''}<small>${FORTE.includes(x.tp) ? `${x.a} km leves antes e ${x.c} km depois. Trote de ${x.p[0][3]} m entre os tiros.` : esc(x.ds)}</small></span></div></div>`).join('') + '</div>';
+  if (op.length) o += `<div class="card" style="margin-top:14px"><label for="domingo" style="margin-top:0">Domingo da prova</label><select id="domingo">${op.map(w => `<option value="${w}">${curta(dom(w))}, semana ${w}</option>`).join('')}</select><button class="done solto" data-a="sem-usar">Usar esta semana</button></div>`;
+  return o + '<p class="mut" style="margin-top:12px">Na semana seguinte, segunda e terça ficam leves para recuperar. Os dias que já passaram não mudam.</p>';
 }
 
 function telaGuia() {
@@ -375,11 +393,11 @@ function telaGuia() {
   return o;
 }
 
-const TELAS = { hoje: telaHoje, plano: telaPlano, provas: telaProvas, progresso: telaProgresso, guia: telaGuia };
+const TELAS = { hoje: telaHoje, plano: telaPlano, provas: telaProvas, progresso: telaProgresso, semana: telaSemana, guia: telaGuia };
 function render(topo) {
   const y = scrollY, mx = document.querySelector('.months')?.scrollLeft;
   view.innerHTML = TELAS[tab]();
-  document.querySelectorAll('#tabs button').forEach(b => { const on = b.dataset.tab === (tab === 'provas' || tab === 'guia' ? 'progresso' : tab); b.classList.toggle('on', on); on ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current'); });
+  document.querySelectorAll('#tabs button').forEach(b => { const on = b.dataset.tab === (['provas', 'guia', 'semana'].includes(tab) ? 'progresso' : tab); b.classList.toggle('on', on); on ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current'); });
   const m = document.querySelector('.months');
   if (m) { if (mx !== undefined) m.scrollLeft = mx; else { const b = m.querySelector('.on'); m.scrollLeft = b.offsetLeft - m.clientWidth / 2 + b.offsetWidth / 2; } }
   scrollTo(0, topo ? 0 : y);
@@ -425,6 +443,16 @@ view.addEventListener('click', e => {
   }
   else if (a === 'ir-provas') ir('provas');
   else if (a === 'ir-guia') ir('guia');
+  else if (a === 'ir-semana') ir('semana');
+  else if (a === 'sem-usar') {
+    S.sem[document.getElementById('domingo').value] = DAYS[inicial()].d;
+    aplicar(); if (salvar()) aviso('Semana de prova ativada'); render(true);
+  }
+  else if (a === 'sem-desfazer') {
+    if (S.provas[v] && !confirm('O tempo anotado nessa prova será apagado. Continuar?')) return;
+    delete S.sem[v]; delete S.provas[v];
+    aplicar(); if (salvar()) aviso('Semana normal de volta'); render(true);
+  }
   else if (a === 'voltar') history.back();
   else if (a === 'exportar') exportar();
   else if (a === 'importar') document.getElementById('arq').click();
@@ -454,7 +482,7 @@ view.addEventListener('change', async e => {
     let n = null; try { n = valido(JSON.parse(await f.text())); } catch {}
     if (!n) return aviso('Esse arquivo não é uma cópia deste app.');
     if (!confirm('Substituir as marcações deste celular pelas da cópia?')) return;
-    S = n; if (salvar()) aviso('Cópia restaurada'); render();
+    S = n; aplicar(); if (salvar()) aviso('Cópia restaurada'); render();
   }
 });
 function tempo(f, min, max) {
