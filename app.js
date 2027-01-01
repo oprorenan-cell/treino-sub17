@@ -30,8 +30,13 @@ function valido(o) {
   return r;
 }
 let S = ler();
+// App de Android (pasta android/): recebe os treinos para o lembrete e o widget. No navegador, APP não existe.
+const APP = window.Treino;
+function enviar() {
+  APP?.dados(DAYS.map(x => [x.d, x.w, kmPlano(x), br(x.km), x.op ? 1 : 0, x.tp === 'Prova' ? 1 : 0, S.dias[x.d]?.s || '', kmFeito(x), x.nm].join('|')).join('\n'));
+}
 function salvar() {
-  try { localStorage.setItem(KEY, JSON.stringify(S)); return true; }
+  try { localStorage.setItem(KEY, JSON.stringify(S)); enviar(); return true; }
   catch { aviso('Não consegui salvar. Libere espaço no celular e tente de novo.'); return false; }
 }
 
@@ -198,6 +203,7 @@ async function compartilhar() {
   txt(`${+x.d.slice(8)} de ${['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro'][+x.d.slice(5, 7) - 1]}`, 1370, '400 42px Barlow, sans-serif', '#9B9FA1');
   txt('Planilha do Renan', 1555, cond(60), '#ECEBE8'); txt('Rumo ao sub-17 nos 5 km', 1612, '400 38px Barlow, sans-serif', '#8FB39B');
   const blob = await new Promise(r => cv.toBlob(r, 'image/png')), nome = `treino-renan-${x.d}.png`, f = new File([blob], nome, { type: 'image/png' });
+  if (APP) { const l = new FileReader(); l.onload = () => APP.compartilhar(l.result.split(',')[1]); return l.readAsDataURL(blob); }
   if (navigator.canShare?.({ files: [f] })) {
     try { await navigator.share({ files: [f] }); return; } catch (e) { if (e.name === 'AbortError') return; }
   }
@@ -210,7 +216,7 @@ let T = null, trava = null, som = null;
 const elT = document.getElementById('timer');
 const temTimer = x => FORTE.includes(x.tp) && etapas(x).length > 1;
 const rodando = () => T && T.i >= 0 && T.i < T.e.length;
-async function acesa() { try { trava = await navigator.wakeLock?.request('screen'); if (!T) trava?.release(); } catch {} }
+async function acesa() { APP?.telaAcesa(true); try { trava = await navigator.wakeLock?.request('screen'); if (!T) trava?.release(); } catch {} }
 function bipe(f, d) {
   if (!som) return;
   const o = som.createOscillator(), g = som.createGain(), t = som.currentTime;
@@ -223,7 +229,7 @@ function abrirTimer() {
   T.loop = setInterval(relogio, 200); desenharT(); elT.querySelector('.done').focus();
 }
 function fecharT() {
-  clearInterval(T.loop); T = null; trava?.release(); trava = null; som?.close(); som = null;
+  APP?.telaAcesa(false); clearInterval(T.loop); T = null; trava?.release(); trava = null; som?.close(); som = null;
   elT.hidden = true; elT.innerHTML = ''; document.body.style.overflow = ''; view.inert = document.getElementById('tabs').inert = false;
 }
 function avancar(quando) {
@@ -359,6 +365,8 @@ function telaProgresso() {
   o += `<div class="stats"><div class="card"><b>${feitos}</b><span class="mut">de ${tr.length} treinos</span></div><div class="card"><b>${br(km)}</b><span class="mut">de ${br(tot)} km</span></div></div>` + telaMedalhas();
   o += `<button class="card go" style="margin-top:22px" data-a="ir-provas"><span><b>Provas</b><small>${px ? `Próxima: ${esc(px.nm)}, ${falta === 0 ? 'hoje' : falta === 1 ? 'amanhã' : 'em ' + falta + ' dias'}` : 'Resultados do ano'}</small></span><i>›</i></button>`;
   o += '<button class="card go" data-a="ir-semana"><span><b>Semana de prova 5 km</b><small>Para usar quando surgir uma prova</small></span><i>›</i></button>';
+  if (APP) o += dobra('lembretes', 'Lembretes e widget', `<label for="noite">Avisar o treino de amanhã às</label><input type="time" id="noite" value="${APP.hora('noite')}"><label for="manha">Avisar o treino de hoje às</label><input type="time" id="manha" value="${APP.hora('manha')}"><p class="mut" style="margin-top:8px">Para desligar um lembrete, limpe o horário.</p><div class="pair"><button class="sec" data-a="app-testar">Testar lembrete</button><button class="sec" data-a="app-widget">Colocar widget</button></div><p class="mut" style="margin:14px 0 8px">No Xiaomi, ative o início automático deste app. Sem isso, o lembrete pode não tocar.</p><button class="sec" data-a="app-liberar">Abrir essa configuração</button>`);
+  else o += '<a class="card go" href="planilha-renan.apk" download><span><b>Aplicativo para Android</b><small>Com lembrete e widget</small></span><i>›</i></a>';
   o += dobra('meses', 'Km por mês', MES.map((m, i) => {
     const ds = DAYS.filter(x => +x.d.slice(5, 7) === i + 1), a = ds.reduce((s, x) => s + kmFeito(x), 0), b = ds.reduce((s, x) => s + kmPlano(x), 0);
     return `<div class="mrow"><span>${m}</span><div class="meter"><i style="width:${Math.min(100, a / b * 100)}%"></i></div><span>${br(a)} de ${br(b)}</span></div>`;
@@ -427,6 +435,9 @@ view.addEventListener('click', e => {
     delete S.sem[v]; delete S.provas[v];
     aplicar(); if (salvar()) aviso('Semana normal de volta'); render(true);
   }
+  else if (a === 'app-testar') APP.testar();
+  else if (a === 'app-widget') APP.widget();
+  else if (a === 'app-liberar') APP.liberar();
   else if (a === 'voltar') history.back();
   else if (a === 'exportar') exportar();
   else if (a === 'importar') document.getElementById('arq').click();
@@ -451,6 +462,7 @@ view.addEventListener('change', async e => {
     else { if (t) r.km = n; else delete r.km; if (salvar()) aviso('Km salvo' + (novaMedalha(antes) ? `. Medalha: ${novaMedalha(antes)}` : '')); }
     if (!Object.keys(r).length) delete S.dias[d];
   }
+  if (['noite', 'manha'].includes(e.target.id)) { APP.lembrete(e.target.id, e.target.value); aviso(e.target.value ? 'Lembrete às ' + e.target.value : 'Lembrete desligado'); }
   if (e.target.id === 'arq' && e.target.files[0]) {
     const f = e.target.files[0]; e.target.value = '';
     let n = null; try { n = valido(JSON.parse(await f.text())); } catch {}
@@ -481,6 +493,7 @@ view.addEventListener('submit', e => {
 });
 
 function exportar() {
+  if (APP) return APP.salvar(`treino-sub17-${hoje()}.json`, JSON.stringify(S));
   const u = URL.createObjectURL(new Blob([JSON.stringify(S)], { type: 'application/json' })), a = document.createElement('a');
   a.href = u; a.download = `treino-sub17-${hoje()}.json`; a.click(); setTimeout(() => URL.revokeObjectURL(u), 5000);
   aviso('Cópia salva em Downloads');
@@ -493,6 +506,7 @@ document.addEventListener('visibilitychange', () => {
   ultimo = hoje(); dia = inicial(); mes = null; render(true);
 });
 history.replaceState({ t: 'hoje' }, '');
+enviar();
 render(true);
 navigator.storage?.persist?.();
 if ('serviceWorker' in navigator) {
