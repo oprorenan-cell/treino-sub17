@@ -365,7 +365,6 @@ function telaProgresso() {
   let o = `<h1>Evolução do Renan</h1><section class="hero" style="margin-top:14px">${PISTA}<div class="nums"><div><b>${mmss(best)}</b><span>melhor 5 km</span></div><div><b>${best <= META ? 'Sub-17!' : best - META + ' s'}</b><span>${best <= META ? 'meta batida' : 'para o sub-17'}</span></div></div>${linhaMeta()}</section>`;
   o += `<div class="stats"><div class="card"><b>${feitos}</b><span class="mut">de ${tr.length} treinos</span></div><div class="card"><b>${br(km)}</b><span class="mut">de ${br(tot)} km</span></div></div>` + telaMedalhas();
   o += `<button class="card go" style="margin-top:22px" data-a="ir-provas"><span><b>Provas</b><small>${px ? `Próxima: ${esc(px.nm)}, ${falta === 0 ? 'hoje' : falta === 1 ? 'amanhã' : 'em ' + falta + ' dias'}` : 'Resultados do ano'}</small></span><i>›</i></button>`;
-  o += '<button class="card go" data-a="ir-semana"><span><b>Semana de prova 5 km</b><small>Para quando surgir uma prova no domingo</small></span><i>›</i></button>';
   o += '<button class="card go" data-a="ir-guia"><span><b>Exercícios e guia</b><small>Força, mobilidade e o que fazer com dor</small></span><i>›</i></button>';
   o += dobra('meses', 'Km por mês', MES.map((m, i) => {
     const ds = DAYS.filter(x => +x.d.slice(5, 7) === i + 1), a = ds.reduce((s, x) => s + kmFeito(x), 0), b = ds.reduce((s, x) => s + kmPlano(x), 0);
@@ -377,7 +376,7 @@ function telaProgresso() {
 function telaSemana() {
   const h = hoje(), dias = ['seg', 'ter', 'qua', 'qui', 'sex', 'sáb', 'dom'], dom = w => PLANO.findLast(x => x.w === w).d;
   const op = Array.from({ length: 51 }, (_, i) => i + 2).filter(w => livre(w) && !S.sem[w] && dom(w) >= h), ativas = Object.keys(S.sem).map(Number).filter(w => dom(w) >= h);
-  let o = voltar + '<h1>Semana de prova 5 km</h1><p class="mut" style="margin:6px 0 12px">Use quando surgir uma prova de 5 km no domingo. Ela entra no lugar da semana normal.</p>';
+  let o = '<h1>Semana de prova 5 km</h1><p class="mut" style="margin:6px 0 12px">Use quando surgir uma prova de 5 km no domingo. Ela entra no lugar da semana normal.</p>';
   for (const w of ativas) o += `<div class="card ativa"><span><b>Prova em ${curta(dom(w))}</b><small>Semana ${w} trocada</small></span><button class="sec" data-a="sem-desfazer" data-v="${w}">Desfazer</button></div>`;
   o += '<div class="list">' + DATA.semana.map((x, i) => `<div class="row ${x.tp === 'Prova' ? 'pv' : ''}"><div class="open"><span class="dt">${dias[i]}<b>${x.km || '-'}</b>${x.km ? 'km' : ''}</span><span class="bar" style="background:${COR[x.tp]}"></span><span class="nm">${esc(x.nm)}${x.op ? ', opcional' : ''}<small>${FORTE.includes(x.tp) ? `${x.a} km leves antes e ${x.c} km depois. Trote de ${x.p[0][3]} m entre os tiros.` : esc(x.ds)}</small></span></div></div>`).join('') + '</div>';
   if (op.length) o += `<div class="card" style="margin-top:14px"><label for="domingo" style="margin-top:0">Domingo da prova</label><select id="domingo">${op.map(w => `<option value="${w}">${curta(dom(w))}, semana ${w}</option>`).join('')}</select><button class="done solto" data-a="sem-usar">Usar esta semana</button></div>`;
@@ -397,7 +396,7 @@ const TELAS = { hoje: telaHoje, plano: telaPlano, provas: telaProvas, progresso:
 function render(topo) {
   const y = scrollY, mx = document.querySelector('.months')?.scrollLeft;
   view.innerHTML = TELAS[tab]();
-  document.querySelectorAll('#tabs button').forEach(b => { const on = b.dataset.tab === (['provas', 'guia', 'semana'].includes(tab) ? 'progresso' : tab); b.classList.toggle('on', on); on ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current'); });
+  document.querySelectorAll('#tabs button').forEach(b => { const on = b.dataset.tab === (['provas', 'guia'].includes(tab) ? 'progresso' : tab); b.classList.toggle('on', on); on ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current'); });
   const m = document.querySelector('.months');
   if (m) { if (mx !== undefined) m.scrollLeft = mx; else { const b = m.querySelector('.on'); m.scrollLeft = b.offsetLeft - m.clientWidth / 2 + b.offsetWidth / 2; } }
   scrollTo(0, topo ? 0 : y);
@@ -443,7 +442,6 @@ view.addEventListener('click', e => {
   }
   else if (a === 'ir-provas') ir('provas');
   else if (a === 'ir-guia') ir('guia');
-  else if (a === 'ir-semana') ir('semana');
   else if (a === 'sem-usar') {
     S.sem[document.getElementById('domingo').value] = DAYS[inicial()].d;
     aplicar(); if (salvar()) aviso('Semana de prova ativada'); render(true);
